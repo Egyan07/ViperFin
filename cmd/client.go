@@ -6,7 +6,6 @@ import (
 	"net"
 	"os"
 	"strconv"
-	"strings"
 
 	"viperfin/db"
 	"viperfin/report"
@@ -32,25 +31,27 @@ func RunClient(args []string) {
 		fmt.Println("  viperfin client 10.0.0.1:8443 --insecure --json")
 	}
 
-	if err := fs.Parse(args); err != nil || fs.NArg() < 1 {
+	flagArgs, positional := extractPositional(args, nil)
+	if err := fs.Parse(flagArgs); err != nil || len(positional) < 1 {
 		fs.Usage()
 		os.Exit(1)
 	}
 
-	target := fs.Arg(0)
+	target := positional[0]
 	host, port, err := parseTarget(target)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %v\n", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("[*] Target:  %s\n", target)
-	fmt.Printf("[*] Database: %d known signatures loaded\n", db.Count())
+	// Diagnostics go to stderr so --json keeps stdout machine-readable.
+	fmt.Fprintf(os.Stderr, "[*] Target:  %s\n", target)
+	fmt.Fprintf(os.Stderr, "[*] Database: %d known signatures loaded\n", db.Count())
 	// FIX: print a visible warning when certificate verification is disabled
 	// so the user cannot silently miss a cert mismatch that may itself be an
 	// indicator of compromise (e.g. MITM, expired cert on a monitored target).
 	if *insecure {
-		fmt.Printf("[!] Warning: TLS certificate verification is DISABLED (--insecure)\n")
+		fmt.Fprintf(os.Stderr, "[!] Warning: TLS certificate verification is DISABLED (--insecure)\n")
 	}
 
 	result, err := tlspkg.ConnectAndCapture(host, port, *verbose, *insecure)
@@ -66,19 +67,22 @@ func RunClient(args []string) {
 
 	if *jsonOut {
 		type jsonResult struct {
-			Target     string `json:"target"`
-			JA3Hash    string `json:"ja3_hash"`
-			JA3Raw     string `json:"ja3_raw_string"`
-			JA3SHash   string `json:"ja3s_hash,omitempty"`
-			TLSVersion string `json:"tls_version_negotiated,omitempty"`
-			CertCN     string `json:"cert_subject,omitempty"`
-			Match      *db.Signature `json:"signature_match"`
+			Target         string        `json:"target"`
+			JA3Hash        string        `json:"ja3_hash"`
+			JA3Raw         string        `json:"ja3_raw_string"`
+			JA4            string        `json:"ja4,omitempty"`
+			JA3SHash       string        `json:"ja3s_hash,omitempty"`
+			TLSVersion     string        `json:"tls_version_negotiated,omitempty"`
+			CertCN         string        `json:"cert_subject,omitempty"`
+			HandshakeError string        `json:"handshake_error,omitempty"`
+			Match          *db.Signature `json:"signature_match"`
 		}
 		out := jsonResult{Target: result.Target}
 		if result.ClientJA3 != nil {
 			out.JA3Hash = result.ClientJA3.Hash
 			out.JA3Raw = result.ClientJA3.RawString
 		}
+		out.JA4 = result.ClientJA4
 		if result.ServerJA3S != nil {
 			out.JA3SHash = result.ServerJA3S.Hash
 		}
@@ -86,6 +90,9 @@ func RunClient(args []string) {
 			out.TLSVersion = tlspkg.TLSVersionName(result.TLSVersion)
 		}
 		out.CertCN = result.CertSubject
+		if result.HandshakeError != nil {
+			out.HandshakeError = result.HandshakeError.Error()
+		}
 		out.Match = sig
 		report.PrintJSON(out)
 		return
@@ -95,15 +102,11 @@ func RunClient(args []string) {
 }
 
 // parseTarget splits a host:port string, defaulting port to 443.
+// A bare hostname or a bare IPv6 literal gets the default port.
 func parseTarget(target string) (string, int, error) {
-	// Handle bare hostname (no port)
-	if !strings.Contains(target, ":") {
-		return target, 443, nil
-	}
-
 	host, portStr, err := net.SplitHostPort(target)
 	if err != nil {
-		return "", 0, fmt.Errorf("invalid target %q: %w", target, err)
+		return target, 443, nil
 	}
 
 	port, err := strconv.Atoi(portStr)

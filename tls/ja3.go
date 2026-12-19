@@ -19,13 +19,16 @@ var greaseValues = map[uint16]bool{
 // ClientHello holds the parsed fields from a TLS ClientHello message.
 // These are exactly the fields used in the JA3 fingerprint.
 type ClientHello struct {
-	Version            uint16
-	CipherSuites       []uint16
-	Extensions         []uint16
-	EllipticCurves     []uint16 // Extension 10 (supported_groups)
-	EllipticCurvesPF   []uint8  // Extension 11 (ec_point_formats)
-	RawBytes           []byte
-	ServerName         string
+	Version             uint16
+	CipherSuites        []uint16
+	Extensions          []uint16
+	EllipticCurves      []uint16 // Extension 10 (supported_groups)
+	EllipticCurvesPF    []uint8  // Extension 11 (ec_point_formats)
+	SignatureAlgorithms []uint16 // Extension 13 (signature_algorithms)
+	SupportedVersions   []uint16 // Extension 43 (supported_versions)
+	ALPN                []byte   // First protocol in Extension 16 (application_layer_protocol_negotiation)
+	RawBytes            []byte
+	ServerName          string
 }
 
 // JA3Result holds the computed fingerprint and its components.
@@ -42,7 +45,8 @@ type JA3Result struct {
 // Compute calculates the JA3 fingerprint from a parsed ClientHello.
 //
 // JA3 string format:
-//   SSLVersion,Ciphers,Extensions,EllipticCurves,EllipticCurvePointFormats
+//
+//	SSLVersion,Ciphers,Extensions,EllipticCurves,EllipticCurvePointFormats
 //
 // Each field is a hyphen-separated list of decimal values.
 // GREASE values are excluded. The final hash is MD5 of this string.
@@ -84,9 +88,9 @@ func Compute(hello *ClientHello) *JA3Result {
 // JA3S = SSLVersion,Cipher,Extensions
 // Used in server mode to fingerprint server responses.
 type ServerHello struct {
-	Version    uint16
+	Version     uint16
 	CipherSuite uint16
-	Extensions []uint16
+	Extensions  []uint16
 }
 
 func ComputeJA3S(hello *ServerHello) *JA3Result {
@@ -101,10 +105,10 @@ func ComputeJA3S(hello *ServerHello) *JA3Result {
 	hash := fmt.Sprintf("%x", md5.Sum([]byte(raw)))
 
 	return &JA3Result{
-		Hash:      hash,
-		RawString: raw,
-		Version:   hello.Version,
-		Ciphers:   []uint16{hello.CipherSuite},
+		Hash:       hash,
+		RawString:  raw,
+		Version:    hello.Version,
+		Ciphers:    []uint16{hello.CipherSuite},
 		Extensions: extensions,
 	}
 }
@@ -173,33 +177,33 @@ func CipherSuiteName(id uint16) string {
 // ExtensionName returns a human-readable name for a TLS extension type.
 func ExtensionName(id uint16) string {
 	names := map[uint16]string{
-		0:  "server_name",
-		1:  "max_fragment_length",
-		5:  "status_request",
-		10: "supported_groups",
-		11: "ec_point_formats",
-		13: "signature_algorithms",
-		14: "use_srtp",
-		15: "heartbeat",
-		16: "application_layer_protocol_negotiation",
-		17: "status_request_v2",
-		18: "signed_certificate_timestamp",
-		21: "padding",
-		22: "encrypt_then_mac",
-		23: "extended_master_secret",
-		27: "compress_certificate",
-		28: "record_size_limit",
-		35: "session_ticket",
-		41: "pre_shared_key",
-		42: "early_data",
-		43: "supported_versions",
-		44: "cookie",
-		45: "psk_key_exchange_modes",
-		47: "certificate_authorities",
-		48: "oid_filters",
-		49: "post_handshake_auth",
-		50: "signature_algorithms_cert",
-		51: "key_share",
+		0:     "server_name",
+		1:     "max_fragment_length",
+		5:     "status_request",
+		10:    "supported_groups",
+		11:    "ec_point_formats",
+		13:    "signature_algorithms",
+		14:    "use_srtp",
+		15:    "heartbeat",
+		16:    "application_layer_protocol_negotiation",
+		17:    "status_request_v2",
+		18:    "signed_certificate_timestamp",
+		21:    "padding",
+		22:    "encrypt_then_mac",
+		23:    "extended_master_secret",
+		27:    "compress_certificate",
+		28:    "record_size_limit",
+		35:    "session_ticket",
+		41:    "pre_shared_key",
+		42:    "early_data",
+		43:    "supported_versions",
+		44:    "cookie",
+		45:    "psk_key_exchange_modes",
+		47:    "certificate_authorities",
+		48:    "oid_filters",
+		49:    "post_handshake_auth",
+		50:    "signature_algorithms_cert",
+		51:    "key_share",
 		65281: "renegotiation_info",
 	}
 	if name, ok := names[id]; ok {
@@ -218,4 +222,3 @@ var CurveNames = map[uint16]string{
 	256: "ffdhe2048",
 	257: "ffdhe3072",
 }
-

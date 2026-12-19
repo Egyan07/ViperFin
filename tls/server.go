@@ -11,14 +11,21 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"os"
+	"sync"
 	"time"
 )
+
+// maxConcurrentConns caps how many connections are handled at the same time.
+// Extra connections are closed at once so a flood cannot exhaust memory or goroutines.
+const maxConcurrentConns = 256
 
 // ClientConnection holds the result of a single fingerprinted client connection in server mode.
 type ClientConnection struct {
 	RemoteAddr  string
 	Timestamp   time.Time
 	JA3         *JA3Result
+	JA4         string
 	ClientHello *ClientHello
 	Error       error
 }
@@ -50,16 +57,16 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 
 	results := make(chan *ClientConnection, 64)
 	stopCh := make(chan struct{})
+	sem := make(chan struct{}, maxConcurrentConns)
 
 	go func() {
-		defer close(results)
-
 		// Closing the listener unblocks Accept() when stopCh fires.
 		go func() {
 			<-stopCh
 			rawListener.Close()
 		}()
 
+		var wg sync.WaitGroup
 		for {
 			rawConn, err := rawListener.Accept()
 			if err != nil {
@@ -68,13 +75,31 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 					// Shutdown requested — exit cleanly.
 				default:
 					if verbose {
-						fmt.Printf("[!] Accept error: %v\n", err)
+						fmt.Fprintf(os.Stderr, "[!] Accept error: %v\n", err)
 					}
 				}
-				return
+				break
 			}
-			go handleServerConn(rawConn, tlsConfig, results, verbose)
+			select {
+			case sem <- struct{}{}:
+			default:
+				if verbose {
+					fmt.Fprintf(os.Stderr, "[!] Connection limit (%d) reached, dropped %s\n", maxConcurrentConns, rawConn.RemoteAddr())
+				}
+				rawConn.Close()
+				continue
+			}
+			wg.Add(1)
+			go func(conn net.Conn) {
+				defer wg.Done()
+				defer func() { <-sem }()
+				handleServerConn(conn, tlsConfig, results, stopCh, verbose)
+			}(rawConn)
 		}
+
+		// Wait for handlers before closing results, so no handler can send on a closed channel.
+		wg.Wait()
+		close(results)
 	}()
 
 	return results, stopCh, nil
@@ -82,7 +107,7 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 
 // handleServerConn processes a single incoming connection: captures the ClientHello,
 // computes the JA3 fingerprint, then sends the result to the results channel.
-func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *ClientConnection, verbose bool) {
+func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *ClientConnection, stopCh <-chan struct{}, verbose bool) {
 	defer rawConn.Close()
 
 	result := &ClientConnection{
@@ -101,7 +126,7 @@ func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *C
 	if err := tlsConn.Handshake(); err != nil {
 		result.Error = err
 		if verbose {
-			fmt.Printf("[!] Handshake from %s: %v\n", result.RemoteAddr, err)
+			fmt.Fprintf(os.Stderr, "[!] Handshake from %s: %v\n", result.RemoteAddr, err)
 		}
 	}
 
@@ -111,21 +136,26 @@ func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *C
 		// A truncated ClientHello produces a wrong JA3 hash that will never
 		// match any known signature.
 		if capture.ReadTruncated() {
-			fmt.Printf("[!] Warning: ClientHello from %s exceeded capture buffer (%d bytes) — JA3 may be incomplete\n",
+			fmt.Fprintf(os.Stderr, "[!] Warning: ClientHello from %s exceeded capture buffer (%d bytes) — JA3 may be incomplete\n",
 				result.RemoteAddr, maxCaptureBytes)
 		}
 		hello, err := ParseClientHello(capture.read)
 		if err != nil {
 			if verbose {
-				fmt.Printf("[!] ClientHello parse from %s: %v\n", result.RemoteAddr, err)
+				fmt.Fprintf(os.Stderr, "[!] ClientHello parse from %s: %v\n", result.RemoteAddr, err)
 			}
 		} else {
 			result.ClientHello = hello
 			result.JA3 = Compute(hello)
+			result.JA4 = ComputeJA4(hello)
 		}
 	}
 
-	results <- result
+	// Drop the result instead of blocking forever when the consumer stops reading.
+	select {
+	case results <- result:
+	case <-stopCh:
+	}
 }
 
 // generateSelfSignedCert creates a temporary ECDSA P-256 certificate valid for one year.

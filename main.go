@@ -18,8 +18,11 @@ const banner = `
   Coded by Egyan
 `
 
+// Version is set at build time by build.sh via -ldflags.
+var Version = "dev"
+
 func main() {
-	fmt.Print(banner)
+	fmt.Fprint(os.Stderr, banner)
 
 	if len(os.Args) < 2 {
 		printUsage()
@@ -33,6 +36,8 @@ func main() {
 		cmd.RunServer(os.Args[2:])
 	case "lookup":
 		cmd.RunLookup(os.Args[2:])
+	case "version", "--version", "-v":
+		fmt.Printf("viperfin %s\n", Version)
 	case "help", "--help", "-h":
 		printUsage()
 	default:
@@ -44,7 +49,7 @@ func main() {
 
 func printUsage() {
 	fmt.Print(`Usage:
-  viperfin client  <host:port> [--json] [--verbose]
+  viperfin client  <host:port> [--json] [--verbose] [--insecure]
       Connect to a TLS server, capture your own ClientHello,
       compute JA3 hash, and lookup against known signatures.
 
@@ -52,8 +57,11 @@ func printUsage() {
       Listen for incoming TLS connections and fingerprint
       each connecting client (JA3 from their ClientHello).
 
-  viperfin lookup  <ja3_hash>
+  viperfin lookup  <ja3_hash> | --list [--threat <level>]
       Lookup a known JA3 hash in the local signature database.
+
+  viperfin version
+      Print the build version.
 
 Examples:
   viperfin client google.com:443

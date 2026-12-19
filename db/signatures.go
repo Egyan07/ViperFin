@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -38,10 +39,51 @@ func init() {
 	if err := json.Unmarshal(JA3Signatures, &parsed); err != nil {
 		panic(fmt.Sprintf("failed to load JA3 signature database: %v", err))
 	}
+	if err := validateSignatures(parsed.Signatures); err != nil {
+		panic(fmt.Sprintf("invalid JA3 signature database: %v", err))
+	}
 	db = make(map[string]*Signature, len(parsed.Signatures))
 	for i := range parsed.Signatures {
-		db[strings.ToLower(parsed.Signatures[i].Hash)] = &parsed.Signatures[i]
+		parsed.Signatures[i].Hash = strings.ToLower(parsed.Signatures[i].Hash)
+		db[parsed.Signatures[i].Hash] = &parsed.Signatures[i]
 	}
+}
+
+// validateSignatures rejects entries with a bad hash, duplicate hash, missing
+// label or category, or an unknown threat level. It runs at load time so a
+// broken embedded database fails fast instead of silently dropping entries.
+func validateSignatures(sigs []Signature) error {
+	seen := make(map[string]bool, len(sigs))
+	for i, s := range sigs {
+		if !isMD5Hex(s.Hash) {
+			return fmt.Errorf("signature %d (%s): hash must be 32 lowercase hex chars", i, s.Label)
+		}
+		if seen[s.Hash] {
+			return fmt.Errorf("signature %d (%s): duplicate hash %s", i, s.Label, s.Hash)
+		}
+		seen[s.Hash] = true
+		if strings.TrimSpace(s.Label) == "" || strings.TrimSpace(s.Category) == "" {
+			return fmt.Errorf("signature %d (%s): label and category are required", i, s.Hash)
+		}
+		switch s.ThreatLevel {
+		case ThreatBenign, ThreatInfo, ThreatSuspicious, ThreatMalicious:
+		default:
+			return fmt.Errorf("signature %d (%s): invalid threat level %q", i, s.Hash, s.ThreatLevel)
+		}
+	}
+	return nil
+}
+
+func isMD5Hex(s string) bool {
+	if len(s) != 32 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // Lookup queries the local database for a known JA3 hash.
@@ -50,12 +92,13 @@ func Lookup(hash string) *Signature {
 	return db[strings.ToLower(hash)]
 }
 
-// All returns all signatures in the database.
+// All returns all signatures in the database, sorted by hash for stable output.
 func All() []*Signature {
 	result := make([]*Signature, 0, len(db))
 	for _, sig := range db {
 		result = append(result, sig)
 	}
+	sort.Slice(result, func(i, j int) bool { return result[i].Hash < result[j].Hash })
 	return result
 }
 

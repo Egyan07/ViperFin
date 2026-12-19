@@ -36,8 +36,8 @@ func TestComputeFiltersGREASE(t *testing.T) {
 	hello := &ClientHello{
 		Version:          0x0303,
 		CipherSuites:     []uint16{0x0a0a, 0xC02B}, // 0x0a0a is GREASE
-		Extensions:       []uint16{0x2a2a, 0},       // 0x2a2a is GREASE
-		EllipticCurves:   []uint16{0xdada, 23},       // 0xdada is GREASE
+		Extensions:       []uint16{0x2a2a, 0},      // 0x2a2a is GREASE
+		EllipticCurves:   []uint16{0xdada, 23},     // 0xdada is GREASE
 		EllipticCurvesPF: []uint8{0},
 	}
 

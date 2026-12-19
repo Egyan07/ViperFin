@@ -1,6 +1,7 @@
 package db
 
 import (
+	"encoding/json"
 	"testing"
 )
 
@@ -68,6 +69,65 @@ func TestThreatColor(t *testing.T) {
 		got := ThreatColor(tc.level)
 		if got != tc.want {
 			t.Errorf("ThreatColor(%q) = %q, want %q", tc.level, got, tc.want)
+		}
+	}
+}
+
+func TestEmbeddedSignaturesValid(t *testing.T) {
+	var parsed sigDB
+	if err := json.Unmarshal(JA3Signatures, &parsed); err != nil {
+		t.Fatalf("unmarshal embedded database: %v", err)
+	}
+	if err := validateSignatures(parsed.Signatures); err != nil {
+		t.Errorf("embedded database invalid: %v", err)
+	}
+	if len(parsed.Signatures) != Count() {
+		t.Errorf("embedded count %d != loaded count %d", len(parsed.Signatures), Count())
+	}
+}
+
+func TestValidateSignatures(t *testing.T) {
+	valid := Signature{
+		Hash:        "6bea65232d17d4884c427918d6c3abf0",
+		Label:       "Test",
+		Category:    "test",
+		ThreatLevel: ThreatMalicious,
+	}
+
+	if err := validateSignatures([]Signature{valid}); err != nil {
+		t.Errorf("valid signature rejected: %v", err)
+	}
+
+	bad := map[string]func(s *Signature){
+		"short hash":       func(s *Signature) { s.Hash = "abc" },
+		"uppercase hash":   func(s *Signature) { s.Hash = "6BEA65232D17D4884C427918D6C3ABF0" },
+		"non-hex hash":     func(s *Signature) { s.Hash = "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz" },
+		"empty label":      func(s *Signature) { s.Label = "  " },
+		"empty category":   func(s *Signature) { s.Category = "" },
+		"bad threat level": func(s *Signature) { s.ThreatLevel = "critical" },
+	}
+	for name, mutate := range bad {
+		t.Run(name, func(t *testing.T) {
+			copy := valid
+			mutate(&copy)
+			if err := validateSignatures([]Signature{copy}); err == nil {
+				t.Error("expected error, got nil")
+			}
+		})
+	}
+
+	t.Run("duplicate hash", func(t *testing.T) {
+		if err := validateSignatures([]Signature{valid, valid}); err == nil {
+			t.Error("expected error for duplicate hash, got nil")
+		}
+	})
+}
+
+func TestAllIsSorted(t *testing.T) {
+	all := All()
+	for i := 1; i < len(all); i++ {
+		if all[i-1].Hash > all[i].Hash {
+			t.Errorf("All() not sorted at %d: %s > %s", i, all[i-1].Hash, all[i].Hash)
 		}
 	}
 }

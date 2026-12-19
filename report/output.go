@@ -37,6 +37,10 @@ func PrintClientResult(result *tlspkg.CaptureResult, sig *db.Signature, verbose 
 	fmt.Printf("  %sTarget:%s     %s\n", bold, reset, result.Target)
 	fmt.Printf("  %sSNI:%s        %s\n", bold, reset, result.ServerName)
 
+	if result.HandshakeError != nil {
+		fmt.Printf("  %s[!] Handshake warning: %v%s\n", yellow, result.HandshakeError, reset)
+	}
+
 	// TLS version negotiated
 	if result.TLSVersion != 0 {
 		fmt.Printf("  %sTLS Version:%s %s\n", bold, reset,
@@ -69,6 +73,9 @@ func PrintClientResult(result *tlspkg.CaptureResult, sig *db.Signature, verbose 
 		ja3 := result.ClientJA3
 		fmt.Printf("  %sJA3 Hash:%s    %s%s%s\n", bold, reset, bold, ja3.Hash, reset)
 		fmt.Printf("  %sRaw String:%s  %s%s%s\n", bold, reset, dim, truncate(ja3.RawString, 80), reset)
+		if result.ClientJA4 != "" {
+			fmt.Printf("  %sJA4:%s         %s%s%s\n", bold, reset, bold, result.ClientJA4, reset)
+		}
 
 		// Version component
 		fmt.Printf("\n  %sTLS Version (ClientHello):%s %s (0x%04X)\n",
@@ -179,7 +186,11 @@ func PrintServerEvent(conn *tlspkg.ClientConnection, sig *db.Signature) {
 		threatColor, icon, threatLabel, reset,
 		bold, conn.JA3.Hash,
 	)
-	fmt.Printf("         └─ %s%s%s%s\n", dim, label, sni, reset)
+	ja4 := ""
+	if conn.JA4 != "" {
+		ja4 = "  JA4: " + conn.JA4
+	}
+	fmt.Printf("         └─ %s%s%s%s%s\n", dim, label, ja4, sni, reset)
 }
 
 // PrintLookupResult displays a signature lookup result.
@@ -210,6 +221,16 @@ func PrintJSON(v interface{}) {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error serializing output: %v\n", err)
 		os.Exit(1)
+	}
+	fmt.Println(string(enc))
+}
+
+// PrintJSONLine outputs v as one line of JSON, for JSONL streams such as server mode.
+func PrintJSONLine(v interface{}) {
+	enc, err := json.Marshal(v)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error serializing output: %v\n", err)
+		return
 	}
 	fmt.Println(string(enc))
 }

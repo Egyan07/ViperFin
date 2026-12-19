@@ -4,22 +4,26 @@ import (
 	"crypto/tls"
 	"fmt"
 	"net"
+	"os"
+	"strconv"
 	"time"
 )
 
 // CaptureResult holds everything captured from a client→server TLS handshake.
 type CaptureResult struct {
-	Target          string
-	ServerName      string
-	ClientJA3       *JA3Result
-	ServerJA3S      *JA3Result
-	NegotiatedProto string
-	CertSubject     string
-	CertIssuer      string
-	CertExpiry      time.Time
-	TLSVersion      uint16
+	Target           string
+	ServerName       string
+	ClientJA3        *JA3Result
+	ClientJA4        string
+	ServerJA3S       *JA3Result
+	NegotiatedProto  string
+	CertSubject      string
+	CertIssuer       string
+	CertExpiry       time.Time
+	TLSVersion       uint16
 	NegotiatedCipher uint16
-	RawClientHello  []byte
+	RawClientHello   []byte
+	HandshakeError   error
 }
 
 // ConnectAndCapture connects to a TLS server using a raw TCP connection,
@@ -30,10 +34,10 @@ type CaptureResult struct {
 // bytes written (which will be our ClientHello) before passing them through.
 // If insecure is true, certificate verification is skipped.
 func ConnectAndCapture(host string, port int, verbose, insecure bool) (*CaptureResult, error) {
-	target := fmt.Sprintf("%s:%d", host, port)
+	target := net.JoinHostPort(host, strconv.Itoa(port))
 
 	if verbose {
-		fmt.Printf("[*] Connecting to %s\n", target)
+		fmt.Fprintf(os.Stderr, "[*] Connecting to %s\n", target)
 	}
 
 	result := &CaptureResult{
@@ -77,14 +81,15 @@ func ConnectAndCapture(host string, port int, verbose, insecure bool) (*CaptureR
 	tlsConn := tls.Client(capture, tlsConfig)
 
 	if verbose {
-		fmt.Println("[*] Performing TLS handshake...")
+		fmt.Fprintln(os.Stderr, "[*] Performing TLS handshake...")
 	}
 
 	err = tlsConn.Handshake()
 	if err != nil {
+		result.HandshakeError = err
 		// Even if handshake fails (e.g. cert verify), we may have captured the ClientHello
 		if verbose {
-			fmt.Printf("[!] Handshake error (may still have ClientHello): %v\n", err)
+			fmt.Fprintf(os.Stderr, "[!] Handshake error (may still have ClientHello): %v\n", err)
 		}
 	}
 
@@ -93,16 +98,17 @@ func ConnectAndCapture(host string, port int, verbose, insecure bool) (*CaptureR
 		result.RawClientHello = capture.written
 
 		if verbose {
-			fmt.Printf("[*] Captured %d bytes of ClientHello\n", len(capture.written))
+			fmt.Fprintf(os.Stderr, "[*] Captured %d bytes of ClientHello\n", len(capture.written))
 		}
 
 		hello, parseErr := ParseClientHello(capture.written)
 		if parseErr != nil {
 			if verbose {
-				fmt.Printf("[!] ClientHello parse error: %v\n", parseErr)
+				fmt.Fprintf(os.Stderr, "[!] ClientHello parse error: %v\n", parseErr)
 			}
 		} else {
 			result.ClientJA3 = Compute(hello)
+			result.ClientJA4 = ComputeJA4(hello)
 			if hello.ServerName != "" {
 				result.ServerName = hello.ServerName
 			}
@@ -125,7 +131,7 @@ func ConnectAndCapture(host string, port int, verbose, insecure bool) (*CaptureR
 
 		// FIX: warn if the server response was truncated at the capture limit
 		if capture.ReadTruncated() {
-			fmt.Printf("[!] Warning: server response exceeded capture buffer (%d bytes) — JA3S may be incomplete\n", maxCaptureBytes)
+			fmt.Fprintf(os.Stderr, "[!] Warning: server response exceeded capture buffer (%d bytes) — JA3S may be incomplete\n", maxCaptureBytes)
 		}
 
 		// Capture ServerHello from received bytes

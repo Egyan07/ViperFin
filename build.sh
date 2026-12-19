@@ -5,7 +5,7 @@
 set -e
 
 BINARY="viperfin"
-VERSION="1.0.0"
+VERSION="1.1.1"
 BUILD_DIR="./build"
 
 echo "Building viperfin v${VERSION}..."

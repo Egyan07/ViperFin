@@ -16,6 +16,8 @@ JA3 turns that combination into a string and hashes it with MD5. ViperFin captur
 
 JA3S does the same job for the server side, which is how you tell nginx from an appliance you did not know was there.
 
+ViperFin also computes JA4 for clients. JA4 is the successor to JA3: it sorts cipher suites and extensions before hashing with SHA-256, so a client that shuffles its lists keeps the same fingerprint. JA4S is not included because FoxIO licenses it separately from the BSD-3-Clause JA4 algorithm.
+
 ## Modes
 
 **client** connects to a target, captures your own ClientHello, and reports what the connection looks like from the outside.
@@ -53,10 +55,12 @@ curl -k https://localhost:4443
 | client | `--verbose` | Prints cipher suites, extensions and curves in full |
 | client | `--insecure` | Skips certificate verification, and says so in the output |
 | server | `--port` | Listen port, default 4443 |
-| server | `--json` | One JSON object per connection, pipe friendly |
+| server | `--json` | One JSON object per line (JSONL), pipe friendly |
 | server | `--verbose` | Full cipher suite details per connection |
 
 `--insecure` prints a warning every time it is used. A certificate mismatch is itself worth seeing, and silencing it without a trace is how a MITM goes unnoticed in a lab.
+
+Status and warning messages go to stderr. JSON output goes to stdout, so it can be piped safely.
 
 ## Signature database
 
@@ -71,6 +75,8 @@ curl -k https://localhost:4443
 | Malware C2 | Cobalt Strike (two variants), Sliver, Brute Ratel C4, Emotet, TrickBot, Dridex, QakBot |
 
 The list is small on purpose. A JA3 hash is only useful if the label is right, and a wrong label is worse than no label.
+
+The starter entries do not carry a source yet, so treat a match as a hint, not proof of malware. Check the source or the traffic before you block anything.
 
 ## How the hash is built
 
@@ -104,7 +110,7 @@ The binary moves between environments without a runtime, so building on Linux an
 
 ## Tests
 
-19 test functions across the JA3 computation, handshake parser and signature database. Most are table driven, so the case count is higher than the function count.
+Tests cover the JA3 computation, handshake parser, server mode and signature database. The parser also has fuzz targets for malformed and truncated input.
 
 ```bash
 go test ./...
@@ -120,6 +126,7 @@ CI runs the suite with the race detector and cross-compiles for Windows, Linux a
 | Fingerprints drift | Browser and malware TLS stacks change between releases. A hash older than a year is a guess |
 | TLS 1.3 and ECH | The extension list is thinner and Encrypted Client Hello hides what used to be visible. Fingerprinting gets harder every year |
 | No live capture | It fingerprints the connection it makes or receives, not traffic already on the wire. Pair it with a pcap tool for that |
+| Connection limit | Server mode handles up to 256 connections at the same time. Extra connections are closed |
 | Self-signed server cert | The server mode certificate is generated at start. Clients must skip verification to connect |
 | Small database | 22 entries is a starting point, not threat intelligence |
 

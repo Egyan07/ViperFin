@@ -30,7 +30,8 @@ func RunLookup(args []string) {
 		fmt.Println("  viperfin lookup --list --threat malicious")
 	}
 
-	if err := fs.Parse(args); err != nil {
+	flagArgs, positional := extractPositional(args, map[string]bool{"threat": true})
+	if err := fs.Parse(flagArgs); err != nil {
 		fs.Usage()
 		os.Exit(1)
 	}
@@ -40,12 +41,12 @@ func RunLookup(args []string) {
 		return
 	}
 
-	if fs.NArg() < 1 {
+	if len(positional) < 1 {
 		fs.Usage()
 		os.Exit(1)
 	}
 
-	hash := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
+	hash := strings.ToLower(strings.TrimSpace(positional[0]))
 	sig := db.Lookup(hash)
 	report.PrintLookupResult(hash, sig)
 }

@@ -3,6 +3,7 @@ package cmd
 import (
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -17,7 +18,7 @@ import (
 func RunServer(args []string) {
 	fs := flag.NewFlagSet("server", flag.ExitOnError)
 	port := fs.Int("port", 4443, "Port to listen on")
-	jsonOut := fs.Bool("json", false, "Output events as JSON lines")
+	jsonOut := fs.Bool("json", false, "Output one JSON object per line (JSONL)")
 	verbose := fs.Bool("verbose", false, "Show full cipher suite details per connection")
 
 	fs.Usage = func() {
@@ -43,11 +44,12 @@ func RunServer(args []string) {
 		os.Exit(1)
 	}
 
-	fmt.Printf("[*] Starting JA3 fingerprinting server on port %d\n", *port)
-	fmt.Printf("[*] Database: %d known signatures loaded\n", db.Count())
-	fmt.Printf("[*] Using auto-generated self-signed certificate\n")
-	fmt.Printf("[*] Press Ctrl+C to stop\n")
-	fmt.Println()
+	// Diagnostics go to stderr so --json keeps stdout machine-readable.
+	fmt.Fprintf(os.Stderr, "[*] Starting JA3 fingerprinting server on port %d\n", *port)
+	fmt.Fprintf(os.Stderr, "[*] Database: %d known signatures loaded\n", db.Count())
+	fmt.Fprintf(os.Stderr, "[*] Using auto-generated self-signed certificate\n")
+	fmt.Fprintf(os.Stderr, "[*] Press Ctrl+C to stop\n")
+	fmt.Fprintln(os.Stderr)
 
 	results, stopCh, err := tlspkg.ServerMode(*port, *verbose)
 	if err != nil {
@@ -78,8 +80,12 @@ func RunServer(args []string) {
 		select {
 		case <-sigCh:
 			close(stopCh)
-			fmt.Println()
-			printServerStats(stats.total, stats.benign, stats.suspicious, stats.malicious, stats.unknown)
+			fmt.Fprintln(os.Stderr)
+			statsOut := io.Writer(os.Stdout)
+			if *jsonOut {
+				statsOut = os.Stderr
+			}
+			printServerStats(statsOut, stats.total, stats.benign, stats.suspicious, stats.malicious, stats.unknown)
 			return
 
 		case conn, ok := <-results:
@@ -116,6 +122,7 @@ func RunServer(args []string) {
 					RemoteAddr string        `json:"remote_addr"`
 					JA3Hash    string        `json:"ja3_hash,omitempty"`
 					JA3Raw     string        `json:"ja3_raw,omitempty"`
+					JA4        string        `json:"ja4,omitempty"`
 					SNI        string        `json:"sni,omitempty"`
 					Match      *db.Signature `json:"signature_match"`
 					Error      string        `json:"error,omitempty"`
@@ -123,6 +130,7 @@ func RunServer(args []string) {
 				event := jsonEvent{
 					Time:       conn.Timestamp.Format(time.RFC3339),
 					RemoteAddr: conn.RemoteAddr,
+					JA4:        conn.JA4,
 					Match:      sig,
 				}
 				if conn.JA3 != nil {
@@ -135,7 +143,7 @@ func RunServer(args []string) {
 				if conn.Error != nil {
 					event.Error = conn.Error.Error()
 				}
-				report.PrintJSON(event)
+				report.PrintJSONLine(event)
 			} else {
 				report.PrintServerEvent(conn, sig)
 			}
@@ -143,12 +151,12 @@ func RunServer(args []string) {
 	}
 }
 
-func printServerStats(total, benign, suspicious, malicious, unknown int) {
-	fmt.Println("─────────────────────────────────────────────────────────")
-	fmt.Printf("  Session Summary: %d connections\n", total)
-	fmt.Printf("  \033[32m✓ Benign:      %d\033[0m\n", benign)
-	fmt.Printf("  \033[36mℹ Unknown:     %d\033[0m\n", unknown)
-	fmt.Printf("  \033[33m⚠ Suspicious:  %d\033[0m\n", suspicious)
-	fmt.Printf("  \033[31m✗ Malicious:   %d\033[0m\n", malicious)
-	fmt.Println("─────────────────────────────────────────────────────────")
+func printServerStats(w io.Writer, total, benign, suspicious, malicious, unknown int) {
+	fmt.Fprintln(w, "─────────────────────────────────────────────────────────")
+	fmt.Fprintf(w, "  Session Summary: %d connections\n", total)
+	fmt.Fprintf(w, "  \033[32m✓ Benign:      %d\033[0m\n", benign)
+	fmt.Fprintf(w, "  \033[36mℹ Unknown:     %d\033[0m\n", unknown)
+	fmt.Fprintf(w, "  \033[33m⚠ Suspicious:  %d\033[0m\n", suspicious)
+	fmt.Fprintf(w, "  \033[31m✗ Malicious:   %d\033[0m\n", malicious)
+	fmt.Fprintln(w, "─────────────────────────────────────────────────────────")
 }
