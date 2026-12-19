@@ -7,9 +7,9 @@ import (
 	"os"
 	"strconv"
 
-	"viperfin/db"
-	"viperfin/report"
-	tlspkg "viperfin/tls"
+	"github.com/Egyan07/ViperFin/db"
+	"github.com/Egyan07/ViperFin/report"
+	tlspkg "github.com/Egyan07/ViperFin/tls"
 )
 
 // RunClient handles the `viperfin client <host:port>` subcommand.
@@ -18,6 +18,7 @@ func RunClient(args []string) {
 	jsonOut := fs.Bool("json", false, "Output as JSON")
 	verbose := fs.Bool("verbose", false, "Show cipher suites, extensions, and curves in detail")
 	insecure := fs.Bool("insecure", false, "Skip TLS certificate verification")
+	dbPath := fs.String("db", "", "Load JA3 signatures from a JSON file instead of the built-in database")
 
 	fs.Usage = func() {
 		fmt.Println("Usage: viperfin client <host:port> [flags]")
@@ -31,11 +32,12 @@ func RunClient(args []string) {
 		fmt.Println("  viperfin client 10.0.0.1:8443 --insecure --json")
 	}
 
-	flagArgs, positional := extractPositional(args, nil)
+	flagArgs, positional := extractPositional(args, map[string]bool{"db": true})
 	if err := fs.Parse(flagArgs); err != nil || len(positional) < 1 {
 		fs.Usage()
 		os.Exit(1)
 	}
+	loadDB(*dbPath)
 
 	target := positional[0]
 	host, port, err := parseTarget(target)
@@ -63,6 +65,10 @@ func RunClient(args []string) {
 	var sig *db.Signature
 	if result.ClientJA3 != nil {
 		sig = db.Lookup(result.ClientJA3.Hash)
+	}
+	exitCode := 0
+	if result.HandshakeError != nil {
+		exitCode = 1
 	}
 
 	if *jsonOut {
@@ -95,10 +101,16 @@ func RunClient(args []string) {
 		}
 		out.Match = sig
 		report.PrintJSON(out)
+		if exitCode != 0 {
+			os.Exit(exitCode)
+		}
 		return
 	}
 
 	report.PrintClientResult(result, sig, *verbose)
+	if exitCode != 0 {
+		os.Exit(exitCode)
+	}
 }
 
 // parseTarget splits a host:port string, defaulting port to 443.

@@ -1,4 +1,4 @@
-module viperfin
+module github.com/Egyan07/ViperFin
 
 go 1.21
 

@@ -47,7 +47,7 @@ func waitClosed(t *testing.T, results <-chan *ClientConnection) {
 
 func TestServerModeFingerprintsAndShutsDown(t *testing.T) {
 	port := freePort(t)
-	results, stopCh, err := ServerMode(port, false)
+	results, stopCh, err := ServerMode(ServerOptions{Host: "127.0.0.1", Port: port})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestServerModeFingerprintsAndShutsDown(t *testing.T) {
 
 func TestServerModeShutdownWithFullBuffer(t *testing.T) {
 	port := freePort(t)
-	results, stopCh, err := ServerMode(port, false)
+	results, stopCh, err := ServerMode(ServerOptions{Host: "127.0.0.1", Port: port})
 	if err != nil {
 		t.Fatal(err)
 	}

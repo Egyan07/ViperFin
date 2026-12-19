@@ -4,6 +4,7 @@ import (
 	_ "embed"
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 )
@@ -18,6 +19,7 @@ type Signature struct {
 	Category    string `json:"category"`
 	ThreatLevel string `json:"threat_level"`
 	Notes       string `json:"notes"`
+	Source      string `json:"source,omitempty"`
 }
 
 // ThreatLevel constants
@@ -35,18 +37,38 @@ type sigDB struct {
 var db map[string]*Signature
 
 func init() {
-	var parsed sigDB
-	if err := json.Unmarshal(JA3Signatures, &parsed); err != nil {
-		panic(fmt.Sprintf("failed to load JA3 signature database: %v", err))
-	}
-	if err := validateSignatures(parsed.Signatures); err != nil {
+	if err := load(JA3Signatures); err != nil {
 		panic(fmt.Sprintf("invalid JA3 signature database: %v", err))
 	}
-	db = make(map[string]*Signature, len(parsed.Signatures))
+}
+
+// LoadFile replaces the signature database with the JSON file at path.
+func LoadFile(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	if err := load(data); err != nil {
+		return fmt.Errorf("%s: %w", path, err)
+	}
+	return nil
+}
+
+func load(data []byte) error {
+	var parsed sigDB
+	if err := json.Unmarshal(data, &parsed); err != nil {
+		return err
+	}
+	if err := validateSignatures(parsed.Signatures); err != nil {
+		return err
+	}
+	next := make(map[string]*Signature, len(parsed.Signatures))
 	for i := range parsed.Signatures {
 		parsed.Signatures[i].Hash = strings.ToLower(parsed.Signatures[i].Hash)
-		db[parsed.Signatures[i].Hash] = &parsed.Signatures[i]
+		next[parsed.Signatures[i].Hash] = &parsed.Signatures[i]
 	}
+	db = next
+	return nil
 }
 
 // validateSignatures rejects entries with a bad hash, duplicate hash, missing

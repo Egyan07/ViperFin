@@ -12,6 +12,7 @@ import (
 	"math/big"
 	"net"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 )
@@ -30,10 +31,26 @@ type ClientConnection struct {
 	Error       error
 }
 
-// ServerMode starts a raw TCP listener on the given port, fingerprints each connecting
-// client by intercepting their ClientHello, and streams results over the returned channel.
+// ServerOptions configures ServerMode.
+type ServerOptions struct {
+	Host     string
+	Port     int
+	MaxConns int
+	Timeout  time.Duration
+	Verbose  bool
+}
+
+// ServerMode starts a raw TCP listener, fingerprints each connecting client by
+// intercepting its ClientHello, and streams results over the returned channel.
 // Call close(stopCh) to trigger a graceful shutdown.
-func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}, error) {
+func ServerMode(opts ServerOptions) (<-chan *ClientConnection, chan struct{}, error) {
+	if opts.MaxConns <= 0 {
+		opts.MaxConns = maxConcurrentConns
+	}
+	if opts.Timeout <= 0 {
+		opts.Timeout = 15 * time.Second
+	}
+
 	cert, err := generateSelfSignedCert()
 	if err != nil {
 		return nil, nil, fmt.Errorf("generating self-signed cert: %w", err)
@@ -50,14 +67,15 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 	}
 
 	// Use a raw TCP listener so we can intercept the ClientHello before TLS wrapping.
-	rawListener, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
+	addr := net.JoinHostPort(opts.Host, strconv.Itoa(opts.Port))
+	rawListener, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, nil, fmt.Errorf("listen on port %d: %w", port, err)
+		return nil, nil, fmt.Errorf("listen on %s: %w", addr, err)
 	}
 
 	results := make(chan *ClientConnection, 64)
 	stopCh := make(chan struct{})
-	sem := make(chan struct{}, maxConcurrentConns)
+	sem := make(chan struct{}, opts.MaxConns)
 
 	go func() {
 		// Closing the listener unblocks Accept() when stopCh fires.
@@ -74,7 +92,7 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 				case <-stopCh:
 					// Shutdown requested — exit cleanly.
 				default:
-					if verbose {
+					if opts.Verbose {
 						fmt.Fprintf(os.Stderr, "[!] Accept error: %v\n", err)
 					}
 				}
@@ -83,8 +101,8 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 			select {
 			case sem <- struct{}{}:
 			default:
-				if verbose {
-					fmt.Fprintf(os.Stderr, "[!] Connection limit (%d) reached, dropped %s\n", maxConcurrentConns, rawConn.RemoteAddr())
+				if opts.Verbose {
+					fmt.Fprintf(os.Stderr, "[!] Connection limit (%d) reached, dropped %s\n", opts.MaxConns, rawConn.RemoteAddr())
 				}
 				rawConn.Close()
 				continue
@@ -93,7 +111,7 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 			go func(conn net.Conn) {
 				defer wg.Done()
 				defer func() { <-sem }()
-				handleServerConn(conn, tlsConfig, results, stopCh, verbose)
+				handleServerConn(conn, tlsConfig, results, stopCh, opts)
 			}(rawConn)
 		}
 
@@ -107,7 +125,7 @@ func ServerMode(port int, verbose bool) (<-chan *ClientConnection, chan struct{}
 
 // handleServerConn processes a single incoming connection: captures the ClientHello,
 // computes the JA3 fingerprint, then sends the result to the results channel.
-func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *ClientConnection, stopCh <-chan struct{}, verbose bool) {
+func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *ClientConnection, stopCh <-chan struct{}, opts ServerOptions) {
 	defer rawConn.Close()
 
 	result := &ClientConnection{
@@ -115,7 +133,7 @@ func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *C
 		Timestamp:  time.Now(),
 	}
 
-	rawConn.SetDeadline(time.Now().Add(15 * time.Second)) //nolint:errcheck
+	rawConn.SetDeadline(time.Now().Add(opts.Timeout)) //nolint:errcheck
 
 	// Wrap to intercept raw bytes. In server mode:
 	//   capture.read  = bytes received from client (ClientHello)
@@ -125,7 +143,7 @@ func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *C
 	tlsConn := tls.Server(capture, tlsConfig)
 	if err := tlsConn.Handshake(); err != nil {
 		result.Error = err
-		if verbose {
+		if opts.Verbose {
 			fmt.Fprintf(os.Stderr, "[!] Handshake from %s: %v\n", result.RemoteAddr, err)
 		}
 	}
@@ -141,7 +159,7 @@ func handleServerConn(rawConn net.Conn, tlsConfig *tls.Config, results chan<- *C
 		}
 		hello, err := ParseClientHello(capture.read)
 		if err != nil {
-			if verbose {
+			if opts.Verbose {
 				fmt.Fprintf(os.Stderr, "[!] ClientHello parse from %s: %v\n", result.RemoteAddr, err)
 			}
 		} else {

@@ -4,20 +4,26 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
-	"viperfin/db"
-	"viperfin/report"
-	tlspkg "viperfin/tls"
+	"github.com/Egyan07/ViperFin/db"
+	"github.com/Egyan07/ViperFin/report"
+	tlspkg "github.com/Egyan07/ViperFin/tls"
 )
 
 // RunServer handles the `viperfin server` subcommand.
 func RunServer(args []string) {
 	fs := flag.NewFlagSet("server", flag.ExitOnError)
+	host := fs.String("host", "", "Interface address to bind (default all interfaces)")
 	port := fs.Int("port", 4443, "Port to listen on")
+	maxConns := fs.Int("max-conns", 256, "Maximum concurrent connections")
+	timeout := fs.Duration("timeout", 15*time.Second, "Per-connection handshake timeout")
+	dbPath := fs.String("db", "", "Load JA3 signatures from a JSON file instead of the built-in database")
 	jsonOut := fs.Bool("json", false, "Output one JSON object per line (JSONL)")
 	verbose := fs.Bool("verbose", false, "Show full cipher suite details per connection")
 
@@ -32,7 +38,8 @@ func RunServer(args []string) {
 		fmt.Println()
 		fmt.Println("Examples:")
 		fmt.Println("  viperfin server --port 4443")
-		fmt.Println("  viperfin server --port 8443 --json")
+		fmt.Println("  viperfin server --host 127.0.0.1 --port 8443 --json")
+		fmt.Println("  viperfin server --port 8443 --max-conns 500 --timeout 10s")
 		fmt.Println()
 		fmt.Println("Then connect a client to trigger fingerprinting:")
 		fmt.Println("  curl -k https://localhost:4443")
@@ -43,21 +50,29 @@ func RunServer(args []string) {
 		fs.Usage()
 		os.Exit(1)
 	}
+	loadDB(*dbPath)
 
+	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	// Diagnostics go to stderr so --json keeps stdout machine-readable.
-	fmt.Fprintf(os.Stderr, "[*] Starting JA3 fingerprinting server on port %d\n", *port)
+	fmt.Fprintf(os.Stderr, "[*] Starting JA3 fingerprinting server on %s\n", addr)
 	fmt.Fprintf(os.Stderr, "[*] Database: %d known signatures loaded\n", db.Count())
 	fmt.Fprintf(os.Stderr, "[*] Using auto-generated self-signed certificate\n")
 	fmt.Fprintf(os.Stderr, "[*] Press Ctrl+C to stop\n")
 	fmt.Fprintln(os.Stderr)
 
-	results, stopCh, err := tlspkg.ServerMode(*port, *verbose)
+	results, stopCh, err := tlspkg.ServerMode(tlspkg.ServerOptions{
+		Host:     *host,
+		Port:     *port,
+		MaxConns: *maxConns,
+		Timeout:  *timeout,
+		Verbose:  *verbose,
+	})
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error starting server: %v\n", err)
 		os.Exit(1)
 	}
 
-	// Handle Ctrl+C gracefully
+	// Handle Ctrl+C gracefully: stop accepting, drain results, then print the summary.
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
@@ -76,20 +91,28 @@ func RunServer(args []string) {
 		unknown    int
 	}{}
 
+	var stopped bool
 	for {
 		select {
 		case <-sigCh:
+			if stopped {
+				continue
+			}
+			stopped = true
+			signal.Stop(sigCh)
+			sigCh = nil
 			close(stopCh)
 			fmt.Fprintln(os.Stderr)
-			statsOut := io.Writer(os.Stdout)
-			if *jsonOut {
-				statsOut = os.Stderr
-			}
-			printServerStats(statsOut, stats.total, stats.benign, stats.suspicious, stats.malicious, stats.unknown)
-			return
 
 		case conn, ok := <-results:
 			if !ok {
+				if stopped {
+					statsOut := io.Writer(os.Stdout)
+					if *jsonOut {
+						statsOut = os.Stderr
+					}
+					printServerStats(statsOut, stats.total, stats.benign, stats.suspicious, stats.malicious, stats.unknown)
+				}
 				return
 			}
 

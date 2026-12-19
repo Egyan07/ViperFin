@@ -2,6 +2,8 @@ package db
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -121,6 +123,46 @@ func TestValidateSignatures(t *testing.T) {
 			t.Error("expected error for duplicate hash, got nil")
 		}
 	})
+}
+
+func TestLoadFile(t *testing.T) {
+	t.Cleanup(func() {
+		if err := load(JA3Signatures); err != nil {
+			t.Fatalf("restore embedded db: %v", err)
+		}
+	})
+	dir := t.TempDir()
+	path := filepath.Join(dir, "db.json")
+	content := `{"signatures":[{"hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","label":"Custom","category":"test","threat_level":"suspicious","source":"https://example.com"}]}`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := LoadFile(path); err != nil {
+		t.Fatalf("LoadFile: %v", err)
+	}
+	if Count() != 1 {
+		t.Errorf("Count = %d, want 1", Count())
+	}
+	sig := Lookup("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
+	if sig == nil || sig.Source != "https://example.com" {
+		t.Errorf("unexpected lookup result: %+v", sig)
+	}
+
+	// A bad file must fail and leave the current database untouched.
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"signatures":[{"hash":"short"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := LoadFile(bad); err == nil {
+		t.Error("expected error for invalid database")
+	}
+	if Count() != 1 {
+		t.Errorf("database changed after failed load: Count = %d", Count())
+	}
+	if err := LoadFile(filepath.Join(dir, "missing.json")); err == nil {
+		t.Error("expected error for missing file")
+	}
 }
 
 func TestAllIsSorted(t *testing.T) {

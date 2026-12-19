@@ -6,8 +6,8 @@ import (
 	"os"
 	"strings"
 
-	"viperfin/db"
-	"viperfin/report"
+	"github.com/Egyan07/ViperFin/db"
+	"github.com/Egyan07/ViperFin/report"
 )
 
 // RunLookup handles the `viperfin lookup <hash>` subcommand.
@@ -15,6 +15,7 @@ func RunLookup(args []string) {
 	fs := flag.NewFlagSet("lookup", flag.ExitOnError)
 	listAll := fs.Bool("list", false, "List all known signatures in the database")
 	filterThreat := fs.String("threat", "", "Filter by threat level: benign, info, suspicious, malicious")
+	dbPath := fs.String("db", "", "Load JA3 signatures from a JSON file instead of the built-in database")
 
 	fs.Usage = func() {
 		fmt.Println("Usage: viperfin lookup <ja3_hash> [flags]")
@@ -30,11 +31,12 @@ func RunLookup(args []string) {
 		fmt.Println("  viperfin lookup --list --threat malicious")
 	}
 
-	flagArgs, positional := extractPositional(args, map[string]bool{"threat": true})
+	flagArgs, positional := extractPositional(args, map[string]bool{"threat": true, "db": true})
 	if err := fs.Parse(flagArgs); err != nil {
 		fs.Usage()
 		os.Exit(1)
 	}
+	loadDB(*dbPath)
 
 	if *listAll {
 		printAllSignatures(*filterThreat)

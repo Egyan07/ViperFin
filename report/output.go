@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"viperfin/db"
-	tlspkg "viperfin/tls"
+	"github.com/Egyan07/ViperFin/db"
+	tlspkg "github.com/Egyan07/ViperFin/tls"
 )
 
 const (
@@ -133,6 +133,9 @@ func PrintClientResult(result *tlspkg.CaptureResult, sig *db.Signature, verbose 
 		fmt.Printf("    %s%s %s [%s]%s\n", color, icon, sig.Label, strings.ToUpper(sig.ThreatLevel), reset)
 		fmt.Printf("    Category: %s\n", sig.Category)
 		fmt.Printf("    Notes:    %s\n", sig.Notes)
+		if sig.Source != "" {
+			fmt.Printf("    Source:   %s\n", sig.Source)
+		}
 	} else {
 		fmt.Printf("  %s[?] Hash not found in local signature database%s\n", dim, reset)
 		if result.ClientJA3 != nil {
@@ -210,6 +213,9 @@ func PrintLookupResult(hash string, sig *db.Signature) {
 		fmt.Printf("  %sThreat:%s     %s%s%s\n", bold, reset, color, strings.ToUpper(sig.ThreatLevel), reset)
 		fmt.Printf("  %sCategory:%s   %s\n", bold, reset, sig.Category)
 		fmt.Printf("  %sNotes:%s      %s\n", bold, reset, sig.Notes)
+		if sig.Source != "" {
+			fmt.Printf("  %sSource:%s     %s\n", bold, reset, sig.Source)
+		}
 	}
 	fmt.Println(separator("─", 50))
 	fmt.Println()

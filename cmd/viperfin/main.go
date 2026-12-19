@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"os"
 
-	"viperfin/cmd"
+	"github.com/Egyan07/ViperFin/cmd"
 )
 
 const banner = `

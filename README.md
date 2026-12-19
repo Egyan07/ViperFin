@@ -54,9 +54,15 @@ curl -k https://localhost:4443
 | client | `--json` | One JSON object instead of the text report |
 | client | `--verbose` | Prints cipher suites, extensions and curves in full |
 | client | `--insecure` | Skips certificate verification, and says so in the output |
+| client | `--db` | Load JA3 signatures from a JSON file instead of the built-in database |
+| server | `--host` | Interface address to bind, default all interfaces |
 | server | `--port` | Listen port, default 4443 |
+| server | `--max-conns` | Maximum concurrent connections, default 256 |
+| server | `--timeout` | Per-connection handshake timeout, default 15s |
 | server | `--json` | One JSON object per line (JSONL), pipe friendly |
 | server | `--verbose` | Full cipher suite details per connection |
+| server | `--db` | Same as client `--db` |
+| lookup | `--db` | Same as client `--db` |
 
 `--insecure` prints a warning every time it is used. A certificate mismatch is itself worth seeing, and silencing it without a trace is how a MITM goes unnoticed in a lab.
 
@@ -64,7 +70,7 @@ Status and warning messages go to stderr. JSON output goes to stdout, so it can 
 
 ## Signature database
 
-22 fingerprints embedded in the binary, each with a label, a category and a threat level.
+22 fingerprints embedded in the binary, each with a label, a category and a threat level. Use `--db <file>` with client, server, or lookup to load a JSON file with the same schema instead; an entry can include an optional `source` field.
 
 | Category | Examples |
 |---|---|
@@ -108,6 +114,8 @@ GOOS=linux   GOARCH=amd64 go build -o viperfin ./cmd/viperfin
 
 The binary moves between environments without a runtime, so building on Linux and running the capture on a Windows host works fine.
 
+Pushing a version tag (for example `v1.1.2`) runs the release workflow: it builds the five binaries and publishes them with a `SHA256SUMS` file.
+
 ## Tests
 
 Tests cover the JA3 computation, handshake parser, server mode and signature database. The parser also has fuzz targets for malformed and truncated input.
@@ -129,6 +137,10 @@ CI runs the suite with the race detector and cross-compiles for Windows, Linux a
 | Connection limit | Server mode handles up to 256 connections at the same time. Extra connections are closed |
 | Self-signed server cert | The server mode certificate is generated at start. Clients must skip verification to connect |
 | Small database | 22 entries is a starting point, not threat intelligence |
+
+## License
+
+MIT. See [LICENSE](LICENSE).
 
 ## Author
 
