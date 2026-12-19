@@ -39,6 +39,13 @@ ViperFin also computes JA4 for clients. JA4 is the successor to JA3: it sorts ci
 curl -k https://localhost:4443
 ```
 
+**pcap** reads a saved capture (classic pcap or pcapng) and fingerprints every TLS ClientHello in it. No traffic is sent. TCP segments are reassembled per flow, and a matching ServerHello adds JA3S.
+
+```bash
+./viperfin pcap capture.pcap
+./viperfin pcap capture.pcapng --json > fingerprints.jsonl
+```
+
 **lookup** queries the signature database directly.
 
 ```bash
@@ -62,6 +69,8 @@ curl -k https://localhost:4443
 | server | `--json` | One JSON object per line (JSONL), pipe friendly |
 | server | `--verbose` | Full cipher suite details per connection |
 | server | `--db` | Same as client `--db` |
+| pcap | `--json` | One JSON object per fingerprint (JSONL) |
+| pcap | `--db` | Same as client `--db` |
 | lookup | `--db` | Same as client `--db` |
 
 `--insecure` prints a warning every time it is used. A certificate mismatch is itself worth seeing, and silencing it without a trace is how a MITM goes unnoticed in a lab.
@@ -123,6 +132,7 @@ Tests cover the JA3 computation, handshake parser, server mode and signature dat
 ```bash
 go test ./...
 go test -race ./...
+go test -bench . ./tls
 ```
 
 CI runs the suite with the race detector and cross-compiles for Windows, Linux and macOS.
@@ -133,7 +143,7 @@ CI runs the suite with the race detector and cross-compiles for Windows, Linux a
 |---|---|
 | Fingerprints drift | Browser and malware TLS stacks change between releases. A hash older than a year is a guess |
 | TLS 1.3 and ECH | The extension list is thinner and Encrypted Client Hello hides what used to be visible. Fingerprinting gets harder every year |
-| No live capture | It fingerprints the connection it makes or receives, not traffic already on the wire. Pair it with a pcap tool for that |
+| Passive capture only | Reads saved pcap and pcapng files. It does not capture from a live interface. Packet fragments are skipped, and a flow with port reuse in a long capture shows the first ClientHello only |
 | Connection limit | Server mode handles up to 256 connections at the same time. Extra connections are closed |
 | Self-signed server cert | The server mode certificate is generated at start. Clients must skip verification to connect |
 | Small database | 22 entries is a starting point, not threat intelligence |

@@ -34,6 +34,8 @@ func main() {
 		cmd.RunClient(os.Args[2:])
 	case "server":
 		cmd.RunServer(os.Args[2:])
+	case "pcap":
+		cmd.RunPcap(os.Args[2:])
 	case "lookup":
 		cmd.RunLookup(os.Args[2:])
 	case "version", "--version", "-v":
@@ -57,6 +59,10 @@ func printUsage() {
       Listen for incoming TLS connections and fingerprint
       each connecting client (JA3 from their ClientHello).
 
+  viperfin pcap  <file> [--json] [--db <file>]
+      Read a saved pcap or pcapng capture and fingerprint
+      every TLS ClientHello in it. No traffic is sent.
+
   viperfin lookup  <ja3_hash> | --list [--threat <level>]
       Lookup a known JA3 hash in the local signature database.
 
@@ -67,6 +73,7 @@ Examples:
   viperfin client google.com:443
   viperfin client example.com:443 --verbose
   viperfin server --port 4443
+  viperfin pcap capture.pcap --json
   viperfin lookup 769,47-53-5-10-49161-49162-49171-49172-50-56-19-4,0-10-11,23-24-25,0
 `)
 }

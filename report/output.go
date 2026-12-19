@@ -196,6 +196,45 @@ func PrintServerEvent(conn *tlspkg.ClientConnection, sig *db.Signature) {
 	fmt.Printf("         └─ %s%s%s%s%s\n", dim, label, ja4, sni, reset)
 }
 
+// PrintPcapEvent prints one fingerprint extracted from a capture file.
+func PrintPcapEvent(fp *tlspkg.PcapFingerprint, sig *db.Signature) {
+	ts := "--:--:--"
+	if !fp.Timestamp.IsZero() {
+		ts = fp.Timestamp.UTC().Format("15:04:05")
+	}
+
+	threatColor := dim
+	threatLabel := "UNKNOWN"
+	icon := "?"
+	label := "UNRECOGNIZED"
+	if sig != nil {
+		threatColor = db.ThreatColor(sig.ThreatLevel)
+		threatLabel = strings.ToUpper(sig.ThreatLevel)
+		icon = db.ThreatIcon(sig.ThreatLevel)
+		label = sig.Label
+	}
+
+	fmt.Printf("[%s] %-21s -> %-21s  %s%s %s%s  JA3: %s%s%s\n",
+		ts, fp.Src, fp.Dst,
+		threatColor, icon, threatLabel, reset,
+		bold, fp.JA3.Hash, reset,
+	)
+
+	ja4 := ""
+	if fp.JA4 != "" {
+		ja4 = "  JA4: " + fp.JA4
+	}
+	ja3s := ""
+	if fp.JA3S != nil {
+		ja3s = "  JA3S: " + fp.JA3S.Hash
+	}
+	sni := ""
+	if fp.ServerName != "" {
+		sni = "  SNI: " + fp.ServerName
+	}
+	fmt.Printf("         └─ %s%s%s%s%s%s\n", dim, label, ja4, ja3s, sni, reset)
+}
+
 // PrintLookupResult displays a signature lookup result.
 func PrintLookupResult(hash string, sig *db.Signature) {
 	fmt.Println()
