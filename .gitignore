@@ -33,3 +33,10 @@ mnt/
 *.key
 *.pem
 *.pfx
+
+# Internal agent and plan files — local only, never commit
+.agents/
+.claude/
+AGENTS.md
+skills-lock.json
+.freebuff/

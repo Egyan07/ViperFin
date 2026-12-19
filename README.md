@@ -102,8 +102,8 @@ Go 1.21 or later, no dependencies to download.
 or cross-compile directly:
 
 ```bash
-GOOS=windows GOARCH=amd64 go build -o viperfin.exe .
-GOOS=linux   GOARCH=amd64 go build -o viperfin .
+GOOS=windows GOARCH=amd64 go build -o viperfin.exe ./cmd/viperfin
+GOOS=linux   GOARCH=amd64 go build -o viperfin ./cmd/viperfin
 ```
 
 The binary moves between environments without a runtime, so building on Linux and running the capture on a Windows host works fine.

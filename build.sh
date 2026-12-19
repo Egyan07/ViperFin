@@ -27,7 +27,7 @@ for entry in "${targets[@]}"; do
   echo "[${count}/${total}] Building ${os}/${arch}..."
   GOOS="$os" GOARCH="$arch" go build \
     -ldflags="-s -w -X main.Version=${VERSION}" \
-    -o "${BUILD_DIR}/${outname}" .
+    -o "${BUILD_DIR}/${outname}" ./cmd/viperfin
   echo "      -> ${BUILD_DIR}/${outname}"
   (( count++ ))
 done

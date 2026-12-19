@@ -67,4 +67,4 @@ jobs:
         run: |
           EXT=""
           if [ "$GOOS" = "windows" ]; then EXT=".exe"; fi
-          go build -ldflags="-s -w" -o "viperfin-${{ matrix.goos }}-${{ matrix.goarch }}${EXT}" .
+          go build -ldflags="-s -w" -o "viperfin-${{ matrix.goos }}-${{ matrix.goarch }}${EXT}" ./cmd/viperfin
