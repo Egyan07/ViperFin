@@ -96,7 +96,7 @@ GREASE values (RFC 8701) are removed before hashing. Browsers insert random GREA
 Go 1.21 or later, no dependencies to download.
 
 ```bash
-./build.sh
+./scripts/build.sh
 ```
 
 or cross-compile directly:

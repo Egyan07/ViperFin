@@ -4,6 +4,9 @@
 
 set -e
 
+# Run from the repo root so the build output path works from any directory.
+cd "$(dirname "$0")/.."
+
 BINARY="viperfin"
 VERSION="1.1.1"
 BUILD_DIR="./build"
